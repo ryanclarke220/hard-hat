@@ -81,14 +81,17 @@ Round the final payout down. A shift pays out exactly once.
 
 - The dig volume is 48 x 48 studs and 16 deep. **The same volume is reused for every layer:** while the player is choosing, the server refills it with the next layer's material and the depth display goes up. The rig never moves down.
 - A bite is one `Terrain:FillBall` with `Air`, run **on the server only**. Do not also carve on the client, because this can make terrain visibly roll back.
-- The client hides the delay by playing the arm swing, dust and sound immediately. Finds and rewards appear only after the server replies.
+- The client hides the delay by starting the arm swing immediately. It measures how long holes take to appear and times the bucket, dust and sound to land at that moment (0.12 to 0.35 s after the click). Finds and rewards appear only after the server replies.
+- The camera is fixed on your own pit, above and to one side so the boom does not block the view.
+- A click in the last 0.2 s of the cooldown is remembered and fires when the cooldown ends. The server still enforces the full cooldown.
+- **Until milestone 3:** players are seated when they spawn, and the pit refills 1.5 s after the layer would clear.
 
 | Setting | Value |
 |---|---|
 | Bite radius | 7 studs |
-| Bite cooldown | 1.2 s |
+| Bite cooldown | 0.8 s |
 | Layer cleared at | 35% of the volume removed (expected 18 to 25 bites) |
-| Minimum ground removed per bite | 100 cubic studs, otherwise the bite is rejected |
+| Minimum ground removed per bite | 100 cubic studs, otherwise the bite is rejected. Predicted before carving, so a rejected bite changes nothing |
 | Shift timer | 240 s |
 | Hull | 100, not restored between layers |
 
@@ -235,6 +238,10 @@ During a shift the character stays seated at the rig, with jumping disabled.
 
 - `DigVolume` must be unrotated, 48 x 16 x 48 studs, with its edges on the 4-stud voxel grid.
 - The pit's walls and floor are **Parts, not terrain**, so large bites cannot break through them.
+- Terrain is drawn about 2 studs above the top of `DigVolume`. Leave room for that when building the rim.
+- `DiggerRig` needs parts named `Base`, `Boom`, `Stick` and `Bucket`, and an attachment named `Shoulder` in `Base`. Code poses the arm, with Boom and Stick lengths read from their Z size. Set `CanQuery` off on every rig part.
+- Set `ModelStreamingMode` to `Persistent` on each `PitPlot`.
+- The server sets two attributes on each `PitPlot`: `OwnerUserId` and `Refilling`.
 - Leave at least 40 studs between dig volumes.
 - The default Baseplate must not run through a pit.
 

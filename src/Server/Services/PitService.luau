@@ -1,0 +1,266 @@
+--!strict
+-- Owns the pits: who has which plot, filling the ground, and carving bites.
+
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+local Workspace = game:GetService("Workspace")
+
+local DigConfig = require(ReplicatedStorage.Shared.Config.DigConfig)
+local DigMath = require(ReplicatedStorage.Shared.Logic.DigMath)
+local Net = require(ReplicatedStorage.Shared.Net)
+local Types = require(ReplicatedStorage.Shared.Types)
+local RateLimiter = require(ServerScriptService.Server.RateLimiter)
+
+local PLOT_TAG = "PitPlot"
+local VOLUME_TAG = "DigVolume"
+local SEAT_TAG = "OperatorSeat"
+
+-- A new character is still being placed in the world, so the first Sit can be undone.
+local SEAT_ATTEMPTS = 20
+local SEAT_RETRY_DELAY = 0.1
+
+type Plot = {
+	model: Model,
+	seat: Seat,
+	boxMin: Vector3,
+	boxMax: Vector3,
+	owner: Player?,
+	removedVolume: number,
+	readyAt: number,
+	refilling: boolean,
+}
+
+local plots: { [Model]: Plot } = {}
+local limiter = RateLimiter.new(DigConfig.REQUEST_RATE, DigConfig.REQUEST_BURST)
+local biteResultRemote: RemoteEvent
+local rejectedRemote: RemoteEvent
+
+local PitService = {}
+
+local function findTagged(model: Model, tag: string): Instance?
+	for _, descendant in model:GetDescendants() do
+		if CollectionService:HasTag(descendant, tag) then
+			return descendant
+		end
+	end
+	return nil
+end
+
+local function getPlotOf(player: Player): Plot?
+	for _, plot in plots do
+		if plot.owner == player then
+			return plot
+		end
+	end
+	return nil
+end
+
+local function fill(plot: Plot, material: Enum.Material)
+	local size = plot.boxMax - plot.boxMin
+	Workspace.Terrain:FillBlock(CFrame.new(plot.boxMin + size / 2), size, material)
+end
+
+local function refill(plot: Plot)
+	fill(plot, DigConfig.PIT_MATERIAL)
+	plot.removedVolume = 0
+	plot.refilling = false
+	plot.model:SetAttribute("Refilling", false)
+end
+
+local function seatPlayer(plot: Plot, player: Player, character: Model)
+	local humanoid = character:WaitForChild("Humanoid", 10) :: Humanoid?
+	if not humanoid then
+		return
+	end
+	-- Jumping is how a player leaves a seat, so removing it keeps them at the rig.
+	humanoid.UseJumpPower = true
+	humanoid.JumpPower = 0
+
+	for _ = 1, SEAT_ATTEMPTS do
+		if plot.owner ~= player or player.Character ~= character or humanoid.Health <= 0 then
+			return
+		end
+		if plot.seat.Occupant ~= humanoid then
+			plot.seat:Sit(humanoid)
+		end
+		task.wait(SEAT_RETRY_DELAY)
+	end
+end
+
+local function claimFreePlot(player: Player)
+	if getPlotOf(player) then
+		return
+	end
+	for _, plot in plots do
+		if not plot.owner then
+			plot.owner = player
+			plot.readyAt = 0
+			plot.model:SetAttribute("OwnerUserId", player.UserId)
+			local character = player.Character
+			if character then
+				task.spawn(seatPlayer, plot, player, character)
+			end
+			return
+		end
+	end
+end
+
+local function assignWaitingPlayers()
+	for _, player in Players:GetPlayers() do
+		claimFreePlot(player)
+	end
+end
+
+local function addPlot(instance: Instance)
+	if not instance:IsA("Model") or not instance:IsDescendantOf(Workspace) or plots[instance] then
+		return
+	end
+	local volume = findTagged(instance, VOLUME_TAG)
+	local seat = findTagged(instance, SEAT_TAG)
+	if not (volume and volume:IsA("BasePart") and seat and seat:IsA("Seat")) then
+		warn(`{instance:GetFullName()} needs a {VOLUME_TAG} part and an {SEAT_TAG} seat`)
+		return
+	end
+
+	local half = volume.Size / 2
+	local plot: Plot = {
+		model = instance,
+		seat = seat,
+		boxMin = volume.Position - half,
+		boxMax = volume.Position + half,
+		owner = nil,
+		removedVolume = 0,
+		readyAt = 0,
+		refilling = false,
+	}
+	plots[instance] = plot
+	refill(plot)
+	assignWaitingPlayers()
+end
+
+local function removePlot(instance: Instance)
+	local plot = plots[instance :: Model]
+	if plot then
+		plots[instance :: Model] = nil
+		fill(plot, Enum.Material.Air)
+	end
+end
+
+local function readOccupancies(low: Vector3, high: Vector3): DigMath.VoxelGrid
+	local _, occupancies = Workspace.Terrain:ReadVoxels(Region3.new(low, high), DigMath.VOXEL)
+	return occupancies :: any
+end
+
+-- Carves one bite, or returns why it was refused. A refused bite changes nothing.
+local function tryBite(player: Player, target: unknown): Types.RejectReason?
+	if typeof(target) ~= "Vector3" or not DigMath.IsFiniteVector(target) then
+		return "BadArguments"
+	end
+	local plot = getPlotOf(player)
+	if not plot then
+		return "NoPlot"
+	end
+	if plot.refilling then
+		return "Refilling"
+	end
+	local now = os.clock()
+	if not DigMath.IsCooldownOver(now, plot.readyAt, DigConfig.COOLDOWN_TOLERANCE) then
+		return "Cooldown"
+	end
+	if not DigMath.IsInsideBox(target, plot.boxMin, plot.boxMax) then
+		return "OutsidePit"
+	end
+
+	local radius = DigConfig.BITE_RADIUS
+	local low, high = DigMath.VoxelBounds(target, radius, plot.boxMin, plot.boxMax)
+	local before = readOccupancies(low, high)
+	if DigMath.PredictRemovedVolume(before, low, target, radius) < DigConfig.MIN_REMOVED_VOLUME then
+		return "NotEnoughGround"
+	end
+
+	Workspace.Terrain:FillBall(target, radius, Enum.Material.Air)
+	local after = readOccupancies(low, high)
+	plot.readyAt = DigMath.NextReadyAt(now, plot.readyAt, DigConfig.BITE_COOLDOWN)
+	plot.removedVolume += DigMath.SolidVolume(before) - DigMath.SolidVolume(after)
+
+	local result: Types.BiteResult = {
+		userId = player.UserId,
+		source = "Bite",
+		position = target,
+		radius = radius,
+	}
+	biteResultRemote:FireAllClients(result)
+
+	local size = plot.boxMax - plot.boxMin
+	if plot.removedVolume >= size.X * size.Y * size.Z * DigConfig.CLEAR_FRACTION then
+		plot.refilling = true
+		plot.model:SetAttribute("Refilling", true)
+		task.delay(DigConfig.REFILL_DELAY, function()
+			if plots[plot.model] == plot then
+				refill(plot)
+			end
+		end)
+	end
+	return nil
+end
+
+local function onPlayerAdded(player: Player)
+	player.CharacterAdded:Connect(function(character)
+		local plot = getPlotOf(player)
+		if plot then
+			seatPlayer(plot, player, character)
+		end
+	end)
+	claimFreePlot(player)
+end
+
+local function onPlayerRemoving(player: Player)
+	local plot = getPlotOf(player)
+	if not plot then
+		return
+	end
+	plot.owner = nil
+	plot.model:SetAttribute("OwnerUserId", nil)
+	if not plot.refilling then
+		refill(plot)
+	end
+	for _, other in Players:GetPlayers() do
+		if other ~= player then
+			claimFreePlot(other)
+		end
+	end
+end
+
+function PitService.Init()
+	biteResultRemote = Net.Get("BiteResult")
+	rejectedRemote = Net.Get("Rejected")
+end
+
+function PitService.Start()
+	CollectionService:GetInstanceAddedSignal(PLOT_TAG):Connect(addPlot)
+	CollectionService:GetInstanceRemovedSignal(PLOT_TAG):Connect(removePlot)
+	for _, instance in CollectionService:GetTagged(PLOT_TAG) do
+		addPlot(instance)
+	end
+
+	Players.PlayerAdded:Connect(onPlayerAdded)
+	Players.PlayerRemoving:Connect(onPlayerRemoving)
+	for _, player in Players:GetPlayers() do
+		task.spawn(onPlayerAdded, player)
+	end
+
+	Net.Get("RequestBite").OnServerEvent:Connect(function(player: Player, target: unknown)
+		-- No reply when rate limited, so spam cannot make the server send traffic.
+		if not limiter.Allow(player) then
+			return
+		end
+		local reason = tryBite(player, target)
+		if reason then
+			rejectedRemote:FireClient(player, "RequestBite", reason)
+		end
+	end)
+end
+
+return PitService

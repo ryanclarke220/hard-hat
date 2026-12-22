@@ -24,6 +24,7 @@ Solo Roblox digging game, also a public portfolio project. **Read `GAME.md` befo
 src/
   Server/                     -> ServerScriptService.Server
     Main.server.luau          starts the services
+    RateLimiter.luau          per-player request limits
     Services/
       DataService.luau        load, save, session lock
       EconomyService.luau     cash and upgrades (the only code that changes cash)
@@ -40,7 +41,9 @@ src/
     Logic/                    pure functions: parry judging, payouts, weighted rolls
   Client/                     -> StarterPlayer.StarterPlayerScripts.Client
     Main.local.luau           starts the controllers
-    Controllers/              Input, Dig, Hazard, Feedback, Ui
+    PlotFinder.luau           finds plots by tag and owner
+    CarveLatency.luau         measures bite delay to time the swing
+    Controllers/              Input, Dig, Arm, Camera, Hazard, Feedback, Ui
 ```
 
 Create files when they are needed, not all up front.
