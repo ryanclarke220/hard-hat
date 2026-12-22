@@ -2,6 +2,12 @@
 
 A Roblox digging game built around timed parries. Work in progress.
 
+## Current status
+
+- **Done:** Milestone 1, dig feel.
+- **Next:** Milestone 2, parrying.
+- **Check first:** the frame rate in Studio (Shift+F5 while playing). Automated tests ran at about 18 FPS, which is too slow to judge an 80 ms parry window fairly.
+
 ## Status
 
 - [x] **Milestone 1, dig feel:** One pit, a placeholder digger, server-side terrain carving, and instant swing, dust, sound and camera feedback.
