@@ -10,7 +10,7 @@ export type BiteResult = {
 	radius: number,
 }
 
-export type HazardKind = "Boulder"
+export type HazardKind = "Boulder" | "GasPocket"
 export type ParryResult = "Perfect" | "Good" | "Miss"
 
 export type HazardTell = {

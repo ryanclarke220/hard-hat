@@ -5,6 +5,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local DigConfig = require(ReplicatedStorage.Shared.Config.DigConfig)
+local FeelConfig = require(ReplicatedStorage.Shared.Config.FeelConfig)
 local HazardConfig = require(ReplicatedStorage.Shared.Config.HazardConfig)
 local ArmIk = require(ReplicatedStorage.Shared.Logic.ArmIk)
 local BiteBuffer = require(ReplicatedStorage.Shared.Logic.BiteBuffer)
@@ -214,6 +215,20 @@ test("the flash fits inside every windup", function()
 	for _, hazard in HazardConfig.Hazards do
 		assert(hazard.WINDUP > HazardConfig.FLASH_LEAD)
 	end
+end)
+
+test("the fake pulse is over before the real flash and does not copy it", function()
+	local gas, windup = FeelConfig.GasPocket, HazardConfig.Hazards.GasPocket.WINDUP
+	local fakeEnd = windup * gas.FAKE_PULSE_AT + gas.FAKE_PULSE_TIME
+	assert(fakeEnd < windup - HazardConfig.FLASH_LEAD)
+	assert(gas.FAKE_PULSE_COLOR ~= FeelConfig.Tell.FLASH_COLOR)
+	assert(1 + gas.FAKE_PULSE_SCALE < FeelConfig.Tell.FLASH_SCALE)
+end)
+
+test("falling for the fake pulse is a miss", function()
+	local windup = HazardConfig.Hazards.GasPocket.WINDUP
+	local fakeEnd = windup * FeelConfig.GasPocket.FAKE_PULSE_AT + FeelConfig.GasPocket.FAKE_PULSE_TIME
+	assert(ParryLogic.IsTooEarly(fakeEnd - windup, WINDOWS))
 end)
 
 test("a hazard drops the buffered bite and it does not fire afterwards", function()

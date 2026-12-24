@@ -12,7 +12,7 @@ local ParryLogic = require(ReplicatedStorage.Shared.Logic.ParryLogic)
 local TimingStats = require(ReplicatedStorage.Shared.Logic.TimingStats)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Types = require(ReplicatedStorage.Shared.Types)
-local BoulderVisual = require(script.Parent.Parent.BoulderVisual)
+local HazardVisual = require(script.Parent.Parent.HazardVisual)
 local PlotFinder = require(script.Parent.Parent.PlotFinder)
 local ArmController = require(script.Parent.ArmController)
 local CameraController = require(script.Parent.CameraController)
@@ -24,12 +24,13 @@ local UiController = require(script.Parent.UiController)
 local PARRY = FeelConfig.Parry
 local HUD = FeelConfig.Hud
 local WINDOWS = HazardConfig.Windows
+-- Plays from the moment a hazard wakes until its outcome.
+local WAKE_SOUNDS: { [Types.HazardKind]: FeedbackController.ParrySound } = { Boulder = "Rumble", GasPocket = "Hiss" }
 
 type Active = {
 	tell: Types.HazardTell,
 	plot: Model?,
-	visual: BoulderVisual.BoulderVisual?, -- nil once the outcome has played
-	hasFlashed: boolean,
+	visual: HazardVisual.HazardVisual?, -- nil once the outcome has played
 	offset: number?, -- pressedAt - impactAt, once pressed
 	predicted: Types.ParryResult?,
 }
@@ -53,17 +54,19 @@ local function showStats(kind: Types.HazardKind, offset: number)
 	local lines = {}
 	for name, entry in stats do
 		local average, spread = toMilliseconds(entry.mean), toMilliseconds(TimingStats.Spread(entry))
-		table.insert(lines, `{name}: average {average} ms, spread {spread} ms, {entry.count} presses`)
+		table.insert(lines, `{FeelConfig[name].NAME}: average {average} ms, spread {spread} ms, {entry.count} presses`)
 	end
 	table.sort(lines)
 	UiController.ShowStats(table.concat(lines, "\n"))
 end
 
 -- Ends the visual and returns where it was, or nil if the outcome already played.
-local function takeVisual(hazard: Active): (BoulderVisual.BoulderVisual?, Vector3)
+local function takeVisual(hazard: Active): (HazardVisual.HazardVisual?, Vector3)
 	local visual = hazard.visual
 	hazard.visual = nil
-	FeedbackController.StopSound("Rumble")
+	FeedbackController.StopSound(WAKE_SOUNDS[hazard.tell.kind])
+	-- Its long tail would otherwise run into the next hazard.
+	FeedbackController.StopSound("FakePulse")
 	return visual, if visual then visual.GetPosition() else hazard.tell.position
 end
 
@@ -82,7 +85,7 @@ local function playPerfect(hazard: Active)
 	-- Everything holds still for a moment, then breaks.
 	task.delay(PARRY.FREEZE, function()
 		visual.Destroy()
-		FeedbackController.BreakRock(position, PARRY.PERFECT_CHUNKS)
+		FeedbackController.BreakHazard(hazard.tell.kind, position, PARRY.PERFECT_CHUNKS)
 		CameraController.Kick(PARRY.PERFECT_KICK)
 	end)
 end
@@ -98,7 +101,7 @@ local function playGood(hazard: Active)
 		ArmController.Strike(hazard.plot, position, 0)
 	end
 	visual.Destroy()
-	FeedbackController.BreakRock(position, PARRY.GOOD_CHUNKS)
+	FeedbackController.BreakHazard(hazard.tell.kind, position, PARRY.GOOD_CHUNKS)
 	CameraController.Kick(PARRY.GOOD_KICK)
 end
 
@@ -107,7 +110,7 @@ local function playHit(hazard: Active)
 	local visual, position = takeVisual(hazard)
 	if visual then
 		visual.Destroy()
-		FeedbackController.BreakRock(position, PARRY.MISS_CHUNKS)
+		FeedbackController.BreakHazard(hazard.tell.kind, position, PARRY.MISS_CHUNKS)
 	end
 	FeedbackController.PlaySound("Miss")
 	CameraController.Kick(PARRY.MISS_KICK)
@@ -134,7 +137,7 @@ local function onParryPressed()
 	elseif result == "Good" then
 		playGood(hazard)
 	elseif ParryLogic.IsTooEarly(offset, WINDOWS) then
-		-- The boulder keeps coming, and update() lands it on time.
+		-- The hazard keeps coming, and update() lands it on time.
 		UiController.ShowResult("Too early", HUD.MISS_COLOR)
 	else
 		UiController.ShowResult("Too late", HUD.MISS_COLOR)
@@ -151,10 +154,9 @@ local function update()
 		return
 	end
 	local timeLeft = hazard.tell.impactAt - Workspace:GetServerTimeNow()
-	visual.Update(timeLeft)
-	if not hazard.hasFlashed and timeLeft <= HazardConfig.FLASH_LEAD then
-		hazard.hasFlashed = true
-		FeedbackController.PlaySound("Flash")
+	local cue = visual.Update(timeLeft)
+	if cue then
+		FeedbackController.PlaySound(cue)
 	end
 
 	if hazard.predicted == "Miss" then
@@ -171,18 +173,19 @@ local function onTell(tell: Types.HazardTell)
 	local plot = PlotFinder.GetMine()
 	local rigPosition = plot and ArmController.GetShoulderPosition(plot)
 	DigController.SetBlocked(true)
+	-- Left up, the last press would look like it belonged to this hazard.
+	UiController.ShowTiming("")
 	active = {
 		tell = tell,
 		plot = plot,
-		visual = BoulderVisual.new(tell.position, rigPosition or tell.position),
-		hasFlashed = false,
+		visual = HazardVisual.new(tell.kind, tell.position, rigPosition or tell.position),
 		offset = nil,
 		predicted = nil,
 	}
 	if plot then
 		ArmController.SetAim(plot, tell.position)
 	end
-	FeedbackController.PlaySound("Rumble")
+	FeedbackController.PlaySound(WAKE_SOUNDS[tell.kind])
 end
 
 local function onResult(message: Types.HazardResult)
@@ -227,7 +230,7 @@ local function onRejected(request: string, _reason: Types.RejectReason)
 	end
 	-- It never counted, so keep it out of the averages.
 	hazard.offset = nil
-	-- The server still has the attempt open. If the boulder is still coming, allow another press.
+	-- The server still has the attempt open. If the hazard is still coming, allow another press.
 	if hazard.visual then
 		hazard.predicted = nil
 	end

@@ -29,7 +29,7 @@ type Operator = {
 	hazard: Hazard?,
 }
 
-local KINDS: { Types.HazardKind } = { "Boulder" }
+local KINDS: { Types.HazardKind } = { "Boulder", "GasPocket" }
 
 local operators: { [Player]: Operator } = {}
 local random = Random.new()
@@ -153,7 +153,7 @@ local function tryParry(player: Player, hazardId: unknown, pressedAt: unknown): 
 	local offset = (pressedAt :: number) - hazard.impactAt
 	local result = ParryLogic.Judge(offset, HazardConfig.Windows)
 	if ParryLogic.IsTooEarly(offset, HazardConfig.Windows) then
-		-- The boulder has not hit yet, so the damage waits for it.
+		-- The hazard has not hit yet, so the damage waits for it.
 		task.delay(math.max(0, hazard.impactAt - now), resolve, player, hazard, result)
 	else
 		resolve(player, hazard, result)

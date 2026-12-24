@@ -56,17 +56,49 @@ return table.freeze({
 		OTHER_PLAYER_VOLUME = 0.35, -- multiplier for bites that are not yours
 	}),
 
-	Boulder = table.freeze({
-		SIZE = 6.5, -- studs across
-		COLOR = Color3.fromRGB(112, 108, 104),
-		FLASH_COLOR = Color3.fromRGB(255, 250, 225),
+	-- Shared by every hazard, so players only ever learn one real flash.
+	Tell = table.freeze({
 		RISE_TIME = 0.25, -- seconds to push up out of the ground
-		SHAKE = 0.35, -- studs
-		SHAKE_SPEED = 38, -- radians per second
+		FLASH_COLOR = Color3.fromRGB(255, 250, 225),
 		FLASH_TIME = 0.1,
 		FLASH_SCALE = 1.25, -- grows with the flash, so it reads without colour
 		LEAP_UP = 7, -- studs travelled between the flash and the impact
 		LEAP_FORWARD = 4,
+	}),
+
+	-- Appears with the real flash and closes onto the hazard exactly at the impact.
+	Ring = table.freeze({
+		START = 26, -- studs across
+		GAP = 1, -- studs wider than the hazard when it closes
+		COLOR = Color3.fromRGB(255, 255, 255),
+		OUTLINE_COLOR = Color3.fromRGB(20, 20, 24), -- keeps it readable on bright ground
+		THICKNESS = 8, -- pixels
+		OUTLINE = 4, -- pixels either side
+	}),
+
+	Boulder = table.freeze({
+		NAME = "Boulder",
+		SIZE = 6.5, -- studs across
+		COLOR = Color3.fromRGB(112, 108, 104),
+		SHAKE = 0.35, -- studs
+		SHAKE_SPEED = 38, -- radians per second
+	}),
+
+	GasPocket = table.freeze({
+		NAME = "Gas pocket",
+		SIZE = 6.5,
+		COLOR = Color3.fromRGB(116, 150, 62),
+		TRANSPARENCY = 0.25,
+		SHAKE = 0.12,
+		SHAKE_SPEED = 14,
+		LEAK_RATE = 28, -- gas puffs per second
+		START_SCALE = 0.55, -- inflates from this to full size by the real flash
+		BURST_SCALE = 1.5, -- balloons to this by the impact, filling the ring
+		-- The bluff. Duller, slower and greener than the real flash.
+		FAKE_PULSE_AT = 0.5, -- share of the windup
+		FAKE_PULSE_TIME = 0.24, -- seconds
+		FAKE_PULSE_SCALE = 0.16, -- extra size at its peak
+		FAKE_PULSE_COLOR = Color3.fromRGB(170, 178, 70),
 	}),
 
 	Parry = table.freeze({
@@ -85,6 +117,8 @@ return table.freeze({
 	-- START skips the silence at the front of a recording, so it lands on time.
 	ParrySounds = table.freeze({
 		Rumble = table.freeze({ ID = "rbxassetid://9125877339", START = 0.1, VOLUME = 1, PITCH = 0.8 }), -- Rock Scrape
+		Hiss = table.freeze({ ID = "rbxassetid://9114887989", START = 0.19, VOLUME = 2, PITCH = 1.3 }), -- Jet Boots Pneumatic Air Hisses 2
+		FakePulse = table.freeze({ ID = "rbxassetid://9114887944", START = 0.1, VOLUME = 0.9, PITCH = 0.6 }), -- Jet Boots Pneumatic Air Hisses 1
 		Flash = table.freeze({ ID = "rbxassetid://9116768449", START = 0.1, VOLUME = 0.7, PITCH = 1.9 }), -- Metal Pole Impact With Wrench 9
 		Perfect = table.freeze({ ID = "rbxassetid://9113132611", START = 0, VOLUME = 1.6, PITCH = 1 }), -- Anvil Hit
 		Good = table.freeze({ ID = "rbxassetid://9116503543", START = 0.11, VOLUME = 0.5, PITCH = 1.2 }), -- Metal 50 Gallon Drum 6

@@ -6,6 +6,7 @@ local SoundService = game:GetService("SoundService")
 local Workspace = game:GetService("Workspace")
 
 local FeelConfig = require(ReplicatedStorage.Shared.Config.FeelConfig)
+local Types = require(ReplicatedStorage.Shared.Types)
 
 local DUST = FeelConfig.Dust
 local SOUND = FeelConfig.Sound
@@ -13,7 +14,7 @@ local PARRY = FeelConfig.Parry
 local PARRY_SOUNDS = FeelConfig.ParrySounds
 local SMOKE_TEXTURE = "rbxasset://textures/particles/smoke_main.dds"
 
-export type ParrySound = "Rumble" | "Flash" | "Perfect" | "Good" | "Miss"
+export type ParrySound = "Rumble" | "Hiss" | "FakePulse" | "Flash" | "Perfect" | "Good" | "Miss"
 
 local FeedbackController = {}
 
@@ -23,6 +24,7 @@ local puffs: ParticleEmitter
 local clods: ParticleEmitter
 local crunch: AudioPlayer
 local chunks: ParticleEmitter
+local gas: ParticleEmitter
 local parryPlayers: { [string]: AudioPlayer } = {}
 
 local function createEmitter(color: Color3): ParticleEmitter
@@ -80,6 +82,15 @@ local function createDust()
 	chunks.Acceleration = Vector3.new(0, -Workspace.Gravity / 2, 0)
 	chunks.Size = NumberSequence.new(2, 0.6)
 	chunks.Transparency = NumberSequence.new(0)
+
+	-- A fast green cloud for a gas pocket going up.
+	gas = createEmitter(FeelConfig.GasPocket.COLOR)
+	gas.Lifetime = NumberRange.new(0.4, 0.9)
+	gas.Speed = NumberRange.new(20, 48)
+	gas.SpreadAngle = Vector2.new(180, 180)
+	gas.Drag = 5
+	gas.Size = NumberSequence.new(3, 8)
+	gas.Transparency = NumberSequence.new(0.3, 1)
 
 	anchor.Parent = Workspace
 end
@@ -141,10 +152,15 @@ function FeedbackController.StopSound(name: ParrySound)
 	parryPlayers[name]:Stop()
 end
 
-function FeedbackController.BreakRock(position: Vector3, chunkCount: number)
+-- Amount is the number of pieces thrown out.
+function FeedbackController.BreakHazard(kind: Types.HazardKind, position: Vector3, amount: number)
 	impactPoint.WorldPosition = position
-	chunks:Emit(chunkCount)
-	puffs:Emit(math.ceil(chunkCount / 3))
+	if kind == "GasPocket" then
+		gas:Emit(amount)
+		return
+	end
+	chunks:Emit(amount)
+	puffs:Emit(math.ceil(amount / 3))
 end
 
 return FeedbackController

@@ -19,6 +19,7 @@ return table.freeze({
 
 	Hazards = table.freeze({
 		Boulder = table.freeze({ WINDUP = 0.9, DAMAGE = 15 }),
+		GasPocket = table.freeze({ WINDUP = 1.3, DAMAGE = 22 }),
 	}),
 
 	-- Where a hazard can wake, measured from the bite that woke it.

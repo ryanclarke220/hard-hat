@@ -114,7 +114,7 @@ After an accepted bite there is a 50% chance to wake a hazard, with at least 3 h
 | Hazard | Windup | Damage | Tell |
 |---|---|---|---|
 | Boulder | 0.9 s | 15 | Steady shake, then a sharp flash as it leaps out |
-| Gas pocket | 1.3 s | 22 | Hiss and a fake pulse halfway, then the real flash |
+| Gas pocket | 1.3 s | 22 | Inflates with a hiss, a fake pulse halfway, then the real flash as it balloons |
 
 | Result | Timing | Effect |
 |---|---|---|
@@ -122,7 +122,7 @@ After an accepted bite there is a 50% chance to wake a hazard, with at least 3 h
 | Good | within 180 ms | Half hazard bonus, combo unchanged |
 | Miss | anything else, or no press | Damage, combo resets to 0 |
 
-**The real flash comes 0.25 s before impact**, so players react to it instead of guessing. The windup is the total time and includes the flash. Fake pulses never use the real flash.
+**The real flash comes 0.25 s before impact**, so players react to it instead of guessing. The windup is the total time and includes the flash. The real flash looks and sounds the same for every hazard, and fake pulses never use it. A ring appears with it and closes onto the hazard exactly at impact.
 
 **Where it wakes:** the bite spot is already dug out, so the server checks 8 points 7 studs around it, at ground level and inside `DigVolume`, and picks the one with the most ground left. If they are all nearly empty it looks further out. A Perfect parry's free hole is carved at the same spot.
 

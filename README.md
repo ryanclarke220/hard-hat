@@ -4,14 +4,15 @@ A Roblox digging game built around timed parries. Work in progress.
 
 ## Current status
 
-- **Done:** Milestone 1, dig feel.
-- **In progress:** Milestone 2, parrying. The Boulder comes first, then the Gas pocket.
+- **Done:** Milestone 1, dig feel, and milestone 2, parrying. Visual polish comes later.
+- **Next:** Milestone 3, shift loop.
 - **Check first:** judge parry timing in the Roblox Player (60 FPS), not Studio, which runs at about 15 FPS on the development PC. In Studio, Shift+F5 stops the playtest.
 
 ## Status
 
 - [x] **Milestone 1, dig feel:** One pit, a placeholder digger, server-side terrain carving, and instant swing, dust, sound and camera feedback.
-- [ ] Milestones 2 to 6: see the build order in [GAME.md](GAME.md).
+- [x] **Milestone 2, parrying:** Boulder and Gas pocket hazards, server-judged timing with instant client prediction, hull, combo, and a ring that closes at the moment of impact.
+- [ ] Milestones 3 to 6: see the build order in [GAME.md](GAME.md).
 
 ## How it is built
 
