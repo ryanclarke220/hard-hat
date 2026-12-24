@@ -1,6 +1,6 @@
 # Hard Hat: Project Rules
 
-Solo Roblox digging game, also a public portfolio project. **Read `GAME.md` before any gameplay work.** It holds the design, numbers, remotes and save schema.
+Solo Roblox digging game, also a public portfolio project. **Read the relevant sections of `GAME.md` before any gameplay work.** It holds the design, numbers, remotes and save schema.
 
 ## Who does what
 
@@ -17,6 +17,15 @@ Solo Roblox digging game, also a public portfolio project. **Read `GAME.md` befo
 - Check the official docs at create.roblox.com when unsure about an API. Do not guess.
 - End each task with what changed and **exact steps for Ryan to test it in Studio**.
 - Explain non-obvious design choices briefly. Ryan needs to be able to explain this code in interviews.
+
+## Working efficiently
+
+- Search before reading whole files, then read only the part you need.
+- Do not re-read files that have not changed.
+- Fetch only the MCP output you need.
+- Keep replies brief.
+- Do not use subagents unless Ryan asks.
+- When a task is finished, suggest starting a new conversation.
 
 ## Project layout
 
