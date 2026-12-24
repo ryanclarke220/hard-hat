@@ -4,9 +4,10 @@ Solo Roblox digging game, also a public portfolio project. **Read the relevant s
 
 ## Who does what
 
-- **Claude:** Luau code, game systems, remotes, saving, tests, debugging, Git.
-- **Ryan:** 3D building, lighting, materials, UI polish, playtesting.
+- **Claude:** Luau code, game systems, remotes, saving, tests, debugging, Git, and 3D models in Blender (in a separate session from the code).
+- **Ryan:** approving models, building in Studio, lighting, materials, UI polish, playtesting.
 - Do not restyle, move or delete Ryan's builds or UI unless asked. Simple grey-box parts and plain functional UI are fine when a milestone needs them; say what you added.
+- Models follow the Blender rules in `GAME.md` section 11. Save them in `art/`. Show Ryan preview renders, and get an OK before uploading to Roblox, because uploads are permanent.
 
 ## Working style
 

@@ -257,6 +257,25 @@ During a shift the character stays seated at the rig, with jumping disabled.
 
 UI is found by tag as well: `UI_Hud`, `UI_Choice`, `UI_Results`, `UI_Shop`, `UI_Classes`.
 
+### Models (Blender)
+
+Final 3D models are made in **Blender** and imported into Studio in milestone 6. Until then, everything stays grey-box: Studio parts, plus the hazards the client builds in code.
+
+| Model | Replaces | Must keep |
+|---|---|---|
+| Digger | The parts in `DiggerRig` | Separate meshes named `Base`, `Boom`, `Stick` and `Bucket`, and the `Shoulder` attachment |
+| Boulder, gas pocket | The balls made in `HazardVisual` | About 6.5 studs across, centred on their origin |
+| Pit surround | The visible walls and deck | The simple wall and floor parts stay as invisible collision |
+
+- **The code poses the digger, not Blender.** No bones or animations are needed.
+- Boom and Stick run along their Z axis, joint to joint, and are currently 34 studs long. Code reads each length from the mesh's Z size, so nothing may stick out past the joints.
+- The Bucket hangs from the middle of its top, with the teeth at the bottom. Code reads its height from its Y size.
+- The gas pocket needs to look right when it inflates and flashes, because code changes its size, colour and material.
+- The ground stays as Roblox terrain so it can be dug. Dust, gas and the timing ring stay as Studio effects.
+- Each mesh must be under Roblox's limit of 20,000 triangles, and watertight. Aim far lower, since up to 6 pits are on screen.
+- Imports often arrive at the wrong scale or rotation, so check the size in studs, anchor the parts and turn `CanQuery` off.
+- Swapping in the hazard meshes needs a small change to `HazardVisual`, done in milestone 6.
+
 ## 12. RemoteEvents
 
 Everything is a `RemoteEvent`; there are no RemoteFunctions. The server creates them from one list in `Shared/Net.luau`, so they are version-controlled.
@@ -337,7 +356,7 @@ The client never sends prices, rewards, damage, odds or results.
 | 3 | **Shift loop:** states, layers, haul, perks, bank or push, payouts | A full shift works from start to results |
 | 4 | **Saving and upgrades** | Cash and upgrades survive a rejoin |
 | 5 | **Rolling:** variants, classes, pity, odds screen | Rolls match the listed odds in a simulated test |
-| 6 | **Polish and publish:** UI, mobile and gamepad, multiplayer test | Two players can play side by side without errors |
+| 6 | **Polish and publish:** Blender models, UI, mobile and gamepad, multiplayer test | No grey-box models are left, and two players can play side by side without errors |
 
 If time runs short, ship milestones 1 to 4 as v0.1 and add rolling straight after.
 
