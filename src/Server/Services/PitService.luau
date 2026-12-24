@@ -8,7 +8,9 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local Workspace = game:GetService("Workspace")
 
 local DigConfig = require(ReplicatedStorage.Shared.Config.DigConfig)
+local HazardConfig = require(ReplicatedStorage.Shared.Config.HazardConfig)
 local DigMath = require(ReplicatedStorage.Shared.Logic.DigMath)
+local ParryLogic = require(ReplicatedStorage.Shared.Logic.ParryLogic)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Types = require(ReplicatedStorage.Shared.Types)
 local RateLimiter = require(ServerScriptService.Server.RateLimiter)
@@ -29,13 +31,19 @@ type Plot = {
 	owner: Player?,
 	removedVolume: number,
 	readyAt: number,
-	refilling: boolean,
+	refilling: boolean, -- cleared, and waiting to be filled
+	refillDue: boolean, -- the wait is over
+	hazardActive: boolean,
 }
+
+-- isRefillPending is true when the bite cleared the pit.
+export type BiteListener = (player: Player, position: Vector3, isRefillPending: boolean) -> ()
 
 local plots: { [Model]: Plot } = {}
 local limiter = RateLimiter.new(DigConfig.REQUEST_RATE, DigConfig.REQUEST_BURST)
 local biteResultRemote: RemoteEvent
 local rejectedRemote: RemoteEvent
+local biteListener: BiteListener? = nil
 
 local PitService = {}
 
@@ -66,7 +74,14 @@ local function refill(plot: Plot)
 	fill(plot, DigConfig.PIT_MATERIAL)
 	plot.removedVolume = 0
 	plot.refilling = false
+	plot.refillDue = false
 	plot.model:SetAttribute("Refilling", false)
+end
+
+local function refillIfAllowed(plot: Plot)
+	if plots[plot.model] == plot and ParryLogic.CanRefill(plot.refillDue, plot.hazardActive) then
+		refill(plot)
+	end
 end
 
 local function seatPlayer(plot: Plot, player: Player, character: Model)
@@ -134,6 +149,8 @@ local function addPlot(instance: Instance)
 		removedVolume = 0,
 		readyAt = 0,
 		refilling = false,
+		refillDue = false,
+		hazardActive = false,
 	}
 	plots[instance] = plot
 	refill(plot)
@@ -153,6 +170,44 @@ local function readOccupancies(low: Vector3, high: Vector3): DigMath.VoxelGrid
 	return occupancies :: any
 end
 
+-- Carves a hole, tells everyone, and schedules the refill if it clears the pit.
+-- Returns false, changing nothing, if a normal bite would remove too little.
+local function carve(plot: Plot, player: Player, position: Vector3, source: Types.HoleSource): boolean
+	local radius = DigConfig.BITE_RADIUS
+	local low, high = DigMath.VoxelBounds(position, radius, plot.boxMin, plot.boxMax)
+	local before = readOccupancies(low, high)
+	local predicted = DigMath.PredictRemovedVolume(before, low, position, radius)
+	if not DigMath.CanCarve(source ~= "Bite", predicted, DigConfig.MIN_REMOVED_VOLUME) then
+		return false
+	end
+
+	Workspace.Terrain:FillBall(position, radius, Enum.Material.Air)
+	local after = readOccupancies(low, high)
+	plot.removedVolume += DigMath.SolidVolume(before) - DigMath.SolidVolume(after)
+
+	local result: Types.BiteResult = {
+		userId = player.UserId,
+		source = source,
+		position = position,
+		radius = radius,
+	}
+	biteResultRemote:FireAllClients(result)
+
+	local size = plot.boxMax - plot.boxMin
+	if not plot.refilling and plot.removedVolume >= size.X * size.Y * size.Z * DigConfig.CLEAR_FRACTION then
+		plot.refilling = true
+		plot.model:SetAttribute("Refilling", true)
+		task.delay(DigConfig.REFILL_DELAY, function()
+			-- Someone leaving can refill the pit first, which settles this one.
+			if plot.refilling then
+				plot.refillDue = true
+				refillIfAllowed(plot)
+			end
+		end)
+	end
+	return true
+end
+
 -- Carves one bite, or returns why it was refused. A refused bite changes nothing.
 local function tryBite(player: Player, target: unknown): Types.RejectReason?
 	if typeof(target) ~= "Vector3" or not DigMath.IsFiniteVector(target) then
@@ -165,6 +220,9 @@ local function tryBite(player: Player, target: unknown): Types.RejectReason?
 	if plot.refilling then
 		return "Refilling"
 	end
+	if plot.hazardActive then
+		return "HazardActive"
+	end
 	local now = os.clock()
 	if not DigMath.IsCooldownOver(now, plot.readyAt, DigConfig.COOLDOWN_TOLERANCE) then
 		return "Cooldown"
@@ -173,35 +231,13 @@ local function tryBite(player: Player, target: unknown): Types.RejectReason?
 		return "OutsidePit"
 	end
 
-	local radius = DigConfig.BITE_RADIUS
-	local low, high = DigMath.VoxelBounds(target, radius, plot.boxMin, plot.boxMax)
-	local before = readOccupancies(low, high)
-	if DigMath.PredictRemovedVolume(before, low, target, radius) < DigConfig.MIN_REMOVED_VOLUME then
+	if not carve(plot, player, target, "Bite") then
 		return "NotEnoughGround"
 	end
-
-	Workspace.Terrain:FillBall(target, radius, Enum.Material.Air)
-	local after = readOccupancies(low, high)
 	plot.readyAt = DigMath.NextReadyAt(now, plot.readyAt, DigConfig.BITE_COOLDOWN)
-	plot.removedVolume += DigMath.SolidVolume(before) - DigMath.SolidVolume(after)
 
-	local result: Types.BiteResult = {
-		userId = player.UserId,
-		source = "Bite",
-		position = target,
-		radius = radius,
-	}
-	biteResultRemote:FireAllClients(result)
-
-	local size = plot.boxMax - plot.boxMin
-	if plot.removedVolume >= size.X * size.Y * size.Z * DigConfig.CLEAR_FRACTION then
-		plot.refilling = true
-		plot.model:SetAttribute("Refilling", true)
-		task.delay(DigConfig.REFILL_DELAY, function()
-			if plots[plot.model] == plot then
-				refill(plot)
-			end
-		end)
+	if biteListener then
+		biteListener(player, target, plot.refilling)
 	end
 	return nil
 end
@@ -222,6 +258,7 @@ local function onPlayerRemoving(player: Player)
 		return
 	end
 	plot.owner = nil
+	plot.hazardActive = false
 	plot.model:SetAttribute("OwnerUserId", nil)
 	if not plot.refilling then
 		refill(plot)
@@ -230,6 +267,46 @@ local function onPlayerRemoving(player: Player)
 		if other ~= player then
 			claimFreePlot(other)
 		end
+	end
+end
+
+-- HazardService requires this module, so it hooks in here instead of being required back.
+function PitService.OnBiteAccepted(listener: BiteListener)
+	biteListener = listener
+end
+
+-- Blocks digging and refilling while a hazard is active.
+function PitService.SetHazardActive(player: Player, isActive: boolean)
+	local plot = getPlotOf(player)
+	if plot then
+		plot.hazardActive = isActive
+		refillIfAllowed(plot)
+	end
+end
+
+-- Where a hazard woken by this bite should appear, or nil if the player has no pit.
+function PitService.FindHazardSpot(player: Player, bite: Vector3, startAngle: number): Vector3?
+	local plot = getPlotOf(player)
+	if not plot then
+		return nil
+	end
+	return DigMath.FindHazardSpot(
+		readOccupancies(plot.boxMin, plot.boxMax),
+		plot.boxMin,
+		plot.boxMax,
+		bite,
+		DigConfig.BITE_RADIUS,
+		DigConfig.MIN_REMOVED_VOLUME,
+		HazardConfig.Spot,
+		startAngle
+	)
+end
+
+-- A Perfect parry's reward. Counts towards clearing the pit but costs no cooldown.
+function PitService.CarveFreeHole(player: Player, position: Vector3)
+	local plot = getPlotOf(player)
+	if plot then
+		carve(plot, player, position, "Parry")
 	end
 end
 

@@ -8,6 +8,7 @@ local InputController = {}
 
 local aimAction: InputAction
 local biteAction: InputAction
+local parryAction: InputAction
 
 local function createAction(context: InputContext, name: string, kind: Enum.InputActionType, key: Enum.KeyCode)
 	local action = Instance.new("InputAction")
@@ -26,6 +27,7 @@ function InputController.Init()
 	context.Name = "DigContext"
 	aimAction = createAction(context, "Aim", Enum.InputActionType.ViewportPosition, Enum.KeyCode.MousePosition)
 	biteAction = createAction(context, "Bite", Enum.InputActionType.Bool, Enum.KeyCode.MouseLeftButton)
+	parryAction = createAction(context, "Parry", Enum.InputActionType.Bool, Enum.KeyCode.F)
 	context.Parent = ReplicatedStorage
 end
 
@@ -38,6 +40,10 @@ end
 
 function InputController.OnBite(callback: () -> ())
 	biteAction.Pressed:Connect(callback)
+end
+
+function InputController.OnParry(callback: () -> ())
+	parryAction.Pressed:Connect(callback)
 end
 
 return InputController

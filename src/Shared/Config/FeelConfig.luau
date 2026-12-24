@@ -56,6 +56,51 @@ return table.freeze({
 		OTHER_PLAYER_VOLUME = 0.35, -- multiplier for bites that are not yours
 	}),
 
+	Boulder = table.freeze({
+		SIZE = 6.5, -- studs across
+		COLOR = Color3.fromRGB(112, 108, 104),
+		FLASH_COLOR = Color3.fromRGB(255, 250, 225),
+		RISE_TIME = 0.25, -- seconds to push up out of the ground
+		SHAKE = 0.35, -- studs
+		SHAKE_SPEED = 38, -- radians per second
+		FLASH_TIME = 0.1,
+		FLASH_SCALE = 1.25, -- grows with the flash, so it reads without colour
+		LEAP_UP = 7, -- studs travelled between the flash and the impact
+		LEAP_FORWARD = 4,
+	}),
+
+	Parry = table.freeze({
+		FREEZE = 0.07, -- seconds the arm and boulder hold still on a Perfect
+		CHUNK_COLOR = Color3.fromRGB(128, 124, 118),
+		PERFECT_CHUNKS = 60,
+		GOOD_CHUNKS = 18,
+		MISS_CHUNKS = 10,
+		PERFECT_KICK = 1.6, -- multiples of a bite's camera kick
+		GOOD_KICK = 0.6,
+		MISS_KICK = 1.2,
+		PITCH_PER_COMBO = 0.06,
+		MAX_PITCH = 1.8,
+	}),
+
+	-- START skips the silence at the front of a recording, so it lands on time.
+	ParrySounds = table.freeze({
+		Rumble = table.freeze({ ID = "rbxassetid://9125877339", START = 0.1, VOLUME = 1, PITCH = 0.8 }), -- Rock Scrape
+		Flash = table.freeze({ ID = "rbxassetid://9116768449", START = 0.1, VOLUME = 0.7, PITCH = 1.9 }), -- Metal Pole Impact With Wrench 9
+		Perfect = table.freeze({ ID = "rbxassetid://9113132611", START = 0, VOLUME = 1.6, PITCH = 1 }), -- Anvil Hit
+		Good = table.freeze({ ID = "rbxassetid://9116503543", START = 0.11, VOLUME = 0.5, PITCH = 1.2 }), -- Metal 50 Gallon Drum 6
+		Miss = table.freeze({ ID = "rbxassetid://9113437465", START = 0.07, VOLUME = 2, PITCH = 0.6 }), -- Big Thuds Wall Impact 1
+	}),
+
+	Hud = table.freeze({
+		RESULT_TIME = 0.9, -- seconds a result stays up
+		BREAK_TIME = 0.9, -- seconds the broken combo text stays up
+		EDGE_TIME = 0.45, -- seconds the red edge takes to fade
+		PERFECT_COLOR = Color3.fromRGB(255, 214, 90),
+		GOOD_COLOR = Color3.fromRGB(150, 220, 150),
+		MISS_COLOR = Color3.fromRGB(255, 96, 84),
+		TEXT_COLOR = Color3.fromRGB(255, 255, 255),
+	}),
+
 	Marker = table.freeze({
 		READY_COLOR = Color3.fromRGB(255, 196, 61),
 		WAITING_COLOR = Color3.fromRGB(150, 150, 150),

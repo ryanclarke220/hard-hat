@@ -9,7 +9,11 @@ local FeelConfig = require(ReplicatedStorage.Shared.Config.FeelConfig)
 
 local DUST = FeelConfig.Dust
 local SOUND = FeelConfig.Sound
+local PARRY = FeelConfig.Parry
+local PARRY_SOUNDS = FeelConfig.ParrySounds
 local SMOKE_TEXTURE = "rbxasset://textures/particles/smoke_main.dds"
+
+export type ParrySound = "Rumble" | "Flash" | "Perfect" | "Good" | "Miss"
 
 local FeedbackController = {}
 
@@ -18,6 +22,8 @@ local impactPoint: Attachment
 local puffs: ParticleEmitter
 local clods: ParticleEmitter
 local crunch: AudioPlayer
+local chunks: ParticleEmitter
+local parryPlayers: { [string]: AudioPlayer } = {}
 
 local function createEmitter(color: Color3): ParticleEmitter
 	local emitter = Instance.new("ParticleEmitter")
@@ -66,7 +72,29 @@ local function createDust()
 	clods.Size = NumberSequence.new(1.3, 0.5)
 	clods.Transparency = NumberSequence.new(0)
 
+	-- Heavier, greyer pieces for rock breaking.
+	chunks = createEmitter(PARRY.CHUNK_COLOR)
+	chunks.Lifetime = NumberRange.new(0.5, 1)
+	chunks.Speed = NumberRange.new(30, 70)
+	chunks.SpreadAngle = Vector2.new(180, 180)
+	chunks.Acceleration = Vector3.new(0, -Workspace.Gravity / 2, 0)
+	chunks.Size = NumberSequence.new(2, 0.6)
+	chunks.Transparency = NumberSequence.new(0)
+
 	anchor.Parent = Workspace
+end
+
+local function createPlayer(name: string, assetId: string, output: AudioDeviceOutput): AudioPlayer
+	local player = Instance.new("AudioPlayer")
+	player.Name = name
+	player.Asset = assetId
+	player.Parent = SoundService
+
+	local wire = Instance.new("Wire")
+	wire.SourceInstance = player
+	wire.TargetInstance = output
+	wire.Parent = player
+	return player
 end
 
 local function createSound()
@@ -74,15 +102,10 @@ local function createSound()
 	output.Name = "DigOutput"
 	output.Parent = SoundService
 
-	crunch = Instance.new("AudioPlayer")
-	crunch.Name = "DigCrunch"
-	crunch.Asset = SOUND.CRUNCH_ID
-	crunch.Parent = SoundService
-
-	local wire = Instance.new("Wire")
-	wire.SourceInstance = crunch
-	wire.TargetInstance = output
-	wire.Parent = crunch
+	crunch = createPlayer("DigCrunch", SOUND.CRUNCH_ID, output)
+	for name, sound in PARRY_SOUNDS do
+		parryPlayers[name] = createPlayer("Parry" .. name, sound.ID, output)
+	end
 end
 
 function FeedbackController.Init()
@@ -102,6 +125,26 @@ function FeedbackController.PlayImpact(position: Vector3, isMine: boolean)
 	crunch.Volume = SOUND.CRUNCH_VOLUME * (if isMine then 1 else SOUND.OTHER_PLAYER_VOLUME)
 	crunch.TimePosition = 0
 	crunch:Play()
+end
+
+-- pitchScale defaults to 1.
+function FeedbackController.PlaySound(name: ParrySound, pitchScale: number?)
+	local sound = PARRY_SOUNDS[name]
+	local player = parryPlayers[name]
+	player.PlaybackSpeed = sound.PITCH * (pitchScale or 1)
+	player.Volume = sound.VOLUME
+	player.TimePosition = sound.START
+	player:Play()
+end
+
+function FeedbackController.StopSound(name: ParrySound)
+	parryPlayers[name]:Stop()
+end
+
+function FeedbackController.BreakRock(position: Vector3, chunkCount: number)
+	impactPoint.WorldPosition = position
+	chunks:Emit(chunkCount)
+	puffs:Emit(math.ceil(chunkCount / 3))
 end
 
 return FeedbackController

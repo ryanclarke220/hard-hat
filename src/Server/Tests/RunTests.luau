@@ -4,8 +4,13 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local DigConfig = require(ReplicatedStorage.Shared.Config.DigConfig)
+local HazardConfig = require(ReplicatedStorage.Shared.Config.HazardConfig)
 local ArmIk = require(ReplicatedStorage.Shared.Logic.ArmIk)
+local BiteBuffer = require(ReplicatedStorage.Shared.Logic.BiteBuffer)
 local DigMath = require(ReplicatedStorage.Shared.Logic.DigMath)
+local ParryLogic = require(ReplicatedStorage.Shared.Logic.ParryLogic)
+local TimingStats = require(ReplicatedStorage.Shared.Logic.TimingStats)
 
 type Test = { name: string, run: () -> () }
 
@@ -125,6 +130,189 @@ test("arm copes with a target at or directly below the shoulder", function()
 		local elbow, wrist = ArmIk.Solve(Vector3.zero, target, 34, 34)
 		assert(DigMath.IsFiniteVector(elbow) and DigMath.IsFiniteVector(wrist))
 	end
+end)
+
+local WINDOWS = HazardConfig.Windows
+
+test("parry windows include their edges and are the same early and late", function()
+	for _, side in { -1, 1 } do
+		assert(ParryLogic.Judge(0, WINDOWS) == "Perfect")
+		assert(ParryLogic.Judge(side * 0.08, WINDOWS) == "Perfect")
+		assert(ParryLogic.Judge(side * 0.081, WINDOWS) == "Good")
+		assert(ParryLogic.Judge(side * 0.18, WINDOWS) == "Good")
+		assert(ParryLogic.Judge(side * 0.181, WINDOWS) == "Miss")
+	end
+end)
+
+test("only a press before the Good window is too early", function()
+	assert(ParryLogic.IsTooEarly(-0.181, WINDOWS))
+	assert(not ParryLogic.IsTooEarly(-0.18, WINDOWS))
+	assert(not ParryLogic.IsTooEarly(0.5, WINDOWS))
+end)
+
+local function check(active: ParryLogic.Attemptable?, id: unknown, pressedAt: unknown, now: number): string?
+	return ParryLogic.CheckAttempt(active, id, pressedAt, now, HazardConfig.MAX_FUTURE, HazardConfig.MAX_AGE)
+end
+
+test("rejected presses do not use the attempt, so a valid one still counts", function()
+	local hazard = { id = "a", impactAt = 100, attemptUsed = false }
+	assert(check(hazard, "b", 100, 100) == "WrongHazard")
+	assert(check(hazard, "a", 100.06, 100) == "FromFuture")
+	assert(check(hazard, "a", 99.7, 100) == "TooOld")
+	for _, bad in { 0 / 0, math.huge, -math.huge, "100", {}, false } :: { any } do
+		assert(check(hazard, "a", bad, 100) == "BadArguments")
+	end
+	assert(check(hazard, nil, 100, 100) == "BadArguments")
+	assert(check(hazard, 5, 100, 100) == "BadArguments")
+	assert(not hazard.attemptUsed, "a rejected press used the attempt")
+	assert(check(hazard, "a", 100, 100.1) == nil)
+end)
+
+test("a valid early press is accepted, judged a miss, and blocks a second press", function()
+	local hazard = { id = "a", impactAt = 100, attemptUsed = false }
+	assert(check(hazard, "a", 99.5, 99.55) == nil)
+	assert(ParryLogic.Judge(99.5 - hazard.impactAt, WINDOWS) == "Miss")
+	hazard.attemptUsed = true
+	assert(check(hazard, "a", 100, 100) == "AttemptUsed")
+end)
+
+test("a press with no active hazard is rejected", function()
+	assert(check(nil, "a", 100, 100) == "WrongHazard")
+end)
+
+test("hazards wait for the free bites, then follow the roll", function()
+	assert(not ParryLogic.ShouldWake(2, 3, false, 0, 0.5))
+	assert(ParryLogic.ShouldWake(3, 3, false, 0.49, 0.5))
+	assert(not ParryLogic.ShouldWake(3, 3, false, 0.5, 0.5))
+end)
+
+test("no hazard wakes while a refill is pending", function()
+	assert(not ParryLogic.ShouldWake(99, 3, true, 0, 1))
+end)
+
+test("a refill waits for the hazard to end", function()
+	assert(not ParryLogic.CanRefill(true, true))
+	assert(ParryLogic.CanRefill(true, false))
+	assert(not ParryLogic.CanRefill(false, false))
+end)
+
+test("results change hull and combo as listed", function()
+	local function same(result: any, hull: number, combo: number, damage: number)
+		local newHull, newCombo, dealt = ParryLogic.ApplyResult(result, 10, 4, 15)
+		assert(newHull == hull and newCombo == combo and dealt == damage)
+	end
+	same("Perfect", 10, 5, 0)
+	same("Good", 10, 4, 0)
+	same("Miss", 0, 0, 15) -- hull stops at zero
+end)
+
+test("a broken hull always refills before another hazard can wake", function()
+	assert(HazardConfig.MIN_FREE_BITES * DigConfig.BITE_COOLDOWN > HazardConfig.HULL_REFILL_DELAY)
+end)
+
+test("the flash fits inside every windup", function()
+	for _, hazard in HazardConfig.Hazards do
+		assert(hazard.WINDUP > HazardConfig.FLASH_LEAD)
+	end
+end)
+
+test("a hazard drops the buffered bite and it does not fire afterwards", function()
+	local buffer = BiteBuffer.new()
+	buffer.Press(0.1, 0.2)
+	assert(buffer.HasBite())
+	buffer.SetBlocked(true)
+	assert(not buffer.HasBite(), "kept when the hazard woke")
+	buffer.Press(0, 0.2)
+	assert(not buffer.HasBite(), "accepted during the hazard")
+	buffer.SetBlocked(false)
+	assert(not buffer.HasBite(), "came back after the hazard")
+	buffer.Press(0.1, 0.2)
+	assert(buffer.HasBite(), "digging did not resume")
+end)
+
+test("clicks too long before the cooldown ends are not buffered", function()
+	local buffer = BiteBuffer.new()
+	buffer.Press(0.3, 0.2)
+	assert(not buffer.HasBite())
+end)
+
+local function findSpot(occupancies: DigMath.VoxelGrid, bite: Vector3, angle: number): Vector3
+	return DigMath.FindHazardSpot(
+		occupancies,
+		BOX_MIN,
+		BOX_MAX,
+		bite,
+		DigConfig.BITE_RADIUS,
+		DigConfig.MIN_REMOVED_VOLUME,
+		HazardConfig.Spot,
+		angle
+	)
+end
+
+test("hazard spots stay inside the pit, even for bites on its corners", function()
+	for _, fill in { 0, 0.3, 1 } do
+		local occupancies = grid(12, 4, 12, fill)
+		for _, x in { BOX_MIN.X, 0, BOX_MAX.X } do
+			for _, y in { BOX_MIN.Y, BOX_MAX.Y } do
+				for _, z in { BOX_MIN.Z, -60, BOX_MAX.Z } do
+					for angle = 0, 5 do
+						local spot = findSpot(occupancies, Vector3.new(x, y, z), angle)
+						assert(DigMath.IsInsideBox(spot, BOX_MIN, BOX_MAX), `outside: {spot}`)
+					end
+				end
+			end
+		end
+	end
+end)
+
+test("the hazard picks the side with the most ground left", function()
+	local occupancies = grid(12, 4, 12, 1)
+	for x = 1, 6 do -- everything left of the bite is gone
+		for y = 1, 4 do
+			for z = 1, 12 do
+				occupancies[x][y][z] = 0
+			end
+		end
+	end
+	assert(findSpot(occupancies, Vector3.new(0, 20, -60), 0.3).X > 0)
+end)
+
+test("the hazard looks further out when everything nearby is dug", function()
+	local occupancies = grid(12, 4, 12, 0)
+	for x = 11, 12 do
+		for y = 1, 4 do
+			occupancies[x][y] = table.create(12, 1)
+		end
+	end
+	local spot = findSpot(occupancies, Vector3.new(0, 4, -60), 0)
+	local volume = DigMath.PredictRemovedVolume(occupancies, BOX_MIN, spot, DigConfig.BITE_RADIUS)
+	assert(volume >= DigConfig.MIN_REMOVED_VOLUME, `only {volume} left at {spot}`)
+end)
+
+test("a free hole skips the minimum that a normal bite needs", function()
+	local min = DigConfig.MIN_REMOVED_VOLUME
+	assert(DigMath.CanCarve(true, 1, min))
+	assert(not DigMath.CanCarve(false, min - 1, min))
+	assert(DigMath.CanCarve(false, min, min))
+end)
+
+test("ground height follows part-filled voxels and falls back to the floor", function()
+	local occupancies = grid(12, 4, 12, 0)
+	near(DigMath.GroundHeight(occupancies, BOX_MIN, 0, -60), BOX_MIN.Y, 1e-6)
+	occupancies[7][1][7] = 1
+	occupancies[7][2][7] = 0.5
+	near(DigMath.GroundHeight(occupancies, BOX_MIN, 1, -59), BOX_MIN.Y + 6, 1e-6)
+end)
+
+test("timing stats match a hand-worked average and spread", function()
+	local stats = TimingStats.new()
+	near(TimingStats.Spread(stats), 0, 0)
+	for _, value in { -0.02, 0.04, 0.10 } do
+		TimingStats.Add(stats, value)
+	end
+	assert(stats.count == 3)
+	near(stats.mean, 0.04, 1e-9)
+	near(TimingStats.Spread(stats), 0.06, 1e-9)
 end)
 
 return function(): (number, number)

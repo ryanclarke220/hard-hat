@@ -113,7 +113,7 @@ After an accepted bite there is a 50% chance to wake a hazard, with at least 3 h
 
 | Hazard | Windup | Damage | Tell |
 |---|---|---|---|
-| Boulder | 0.9 s | 15 | Steady shake, then a sharp flash |
+| Boulder | 0.9 s | 15 | Steady shake, then a sharp flash as it leaps out |
 | Gas pocket | 1.3 s | 22 | Hiss and a fake pulse halfway, then the real flash |
 
 | Result | Timing | Effect |
@@ -122,18 +122,28 @@ After an accepted bite there is a 50% chance to wake a hazard, with at least 3 h
 | Good | within 180 ms | Half hazard bonus, combo unchanged |
 | Miss | anything else, or no press | Damage, combo resets to 0 |
 
-The free hole counts towards layer progress but does not roll for ore.
+**The real flash comes 0.25 s before impact**, so players react to it instead of guessing. The windup is the total time and includes the flash. Fake pulses never use the real flash.
 
-One attempt per hazard. Pressing early counts as a miss, so mashing never pays.
+**Where it wakes:** the bite spot is already dug out, so the server checks 8 points 7 studs around it, at ground level and inside `DigVolume`, and picks the one with the most ground left. If they are all nearly empty it looks further out. A Perfect parry's free hole is carved at the same spot.
+
+The free hole counts towards layer progress but does not roll for ore. It skips the 100 cubic stud minimum, so a Perfect always carves.
+
+One attempt per hazard. Pressing early counts as a miss, so mashing never pays. "Too early" shows at once, but the damage lands at impact.
+
+No hazard wakes while a refill is pending, and the pit never refills during a hazard.
+
+**Until milestone 3:** a broken hull refills after 1.5 s and resets the combo. Digging stays open meanwhile, because the 3 hazard-free bites take longer than the refill.
 
 ### Judging fairly
 
 1. The server sets `impactAt = workspace:GetServerTimeNow() + windup` and sends it in `HazardTell`.
 2. The client lines the tell up with `impactAt` using the same clock.
 3. The client sends `pressedAt` from `GetServerTimeNow()`.
-4. The server rejects the attempt if the id is not the active hazard, an attempt was already used, `pressedAt` is more than 50 ms in the future, or it arrived more than 250 ms after `pressedAt`.
-5. Otherwise the server judges `pressedAt` against `impactAt`.
+4. The server rejects the request if it is malformed, the id is not the active hazard, an attempt was already used, `pressedAt` is more than 50 ms in the future, or it arrived more than 250 ms after `pressedAt`. **A rejected request does not use up the attempt.**
+5. Otherwise the attempt is used, and the server judges `pressedAt` against `impactAt`. A valid but early press is a miss.
 6. With no valid attempt, the server records a miss at `impactAt + Good window + 250 ms`.
+
+The client plays the likely result as soon as the button is pressed, using the same judging code (`Shared/Logic/ParryLogic`). Hull and combo only change when the server replies, and the server's result wins if they differ.
 
 **Known limit:** an exploiter can still forge a timestamp inside the 250 ms allowance. That is an accepted trade-off for fair play on normal connections. Damage, loot and combo stay on the server.
 
@@ -257,7 +267,7 @@ Everything is a `RemoteEvent`; there are no RemoteFunctions. The server creates 
 |---|---|---|
 | `ClientReady` | none | Once per join. Server replies with the current state and profile |
 | `RequestStartShift` | none | Profile loaded, state is Idle, player owns a plot |
-| `RequestBite` | `target: Vector3` | State, cooldown (100 ms tolerance), finite numbers, inside own dig volume, enough ground |
+| `RequestBite` | `target: Vector3` | State, cooldown (100 ms tolerance), finite numbers, inside own dig volume, enough ground, no active hazard |
 | `RequestParry` | `hazardId: string, pressedAt: number` | Section 4 rules |
 | `RequestChoice` | `choice: string` | State is Choosing, and choice is `"Bank"` or an offered perk id |
 | `RequestBuyUpgrade` | `upgradeId: string` | State is Idle, known id, below max level, enough cash |
@@ -270,10 +280,10 @@ The client never sends prices, rewards, damage, odds or results.
 
 | Name | Sent to | Payload |
 |---|---|---|
-| `ShiftState` | Owner | `state, layer, endsAt, timeLeft, hull, maxHull, haul, combo, luck, progress` |
+| `ShiftState` | Owner | `state, layer, endsAt, timeLeft, hull, maxHull, haul, combo, luck, progress`. Until milestone 3, only `hull, maxHull, combo` |
 | `BiteResult` | Everyone | `userId, source, position, radius, find?` where `source` is `"Bite"`, `"Parry"` or `"Explosion"` and `find` is `{ variant, value }`. Sent once per hole |
 | `HazardTell` | Owner | `hazardId, kind, position, impactAt` |
-| `HazardResult` | Owner | `hazardId, result, damage, bonus, combo` |
+| `HazardResult` | Owner | `hazardId, result, damage, combo, hull`. `bonus` joins in milestone 3 |
 | `ChoiceOffered` | Owner | `perkIds, bankValue, expiresAt` |
 | `ShiftEnded` | Owner | `ending, haul, multiplier, payout, bestFind?` |
 | `RollResult` | Owner | `classId, rarity, isDuplicate, refund, sinceEpic` |

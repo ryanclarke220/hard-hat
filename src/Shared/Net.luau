@@ -3,9 +3,24 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-export type RemoteName = "RequestBite" | "BiteResult" | "Rejected"
+export type RemoteName =
+	"RequestBite"
+	| "RequestParry"
+	| "BiteResult"
+	| "HazardTell"
+	| "HazardResult"
+	| "ShiftState"
+	| "Rejected"
 
-local REMOTE_NAMES: { RemoteName } = { "RequestBite", "BiteResult", "Rejected" }
+local REMOTE_NAMES: { RemoteName } = {
+	"RequestBite",
+	"RequestParry",
+	"BiteResult",
+	"HazardTell",
+	"HazardResult",
+	"ShiftState",
+	"Rejected",
+}
 local FOLDER_NAME = "Remotes"
 
 local Net = {}

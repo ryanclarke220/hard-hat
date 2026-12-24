@@ -58,11 +58,12 @@ function CameraController.Start()
 	RunService:BindToRenderStep("PitCamera", Enum.RenderPriority.Camera.Value + 1, update)
 end
 
-function CameraController.Kick()
+-- Strength is a multiple of a normal bite's kick.
+function CameraController.Kick(strength: number?)
 	if GuiService.ReducedMotionEnabled then
 		return
 	end
-	velocity += Vector2.new(CAMERA.KICK_DROP, CAMERA.KICK_PITCH)
+	velocity += Vector2.new(CAMERA.KICK_DROP, CAMERA.KICK_PITCH) * (strength or 1)
 end
 
 return CameraController

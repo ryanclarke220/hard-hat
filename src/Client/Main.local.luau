@@ -13,6 +13,8 @@ local CONTROLLERS = {
 	require(Controllers.ArmController),
 	require(Controllers.FeedbackController),
 	require(Controllers.DigController),
+	require(Controllers.UiController),
+	require(Controllers.HazardController),
 } :: { { Init: () -> (), Start: () -> () } }
 
 for _, controller in CONTROLLERS do

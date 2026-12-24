@@ -17,6 +17,7 @@ type Swing = {
 	startTip: Vector3,
 	startedAt: number,
 	impactTime: number, -- seconds from the click to the bucket landing
+	holdTime: number, -- seconds frozen at the start, for a parry's hit-stop
 	landed: boolean,
 	onImpact: () -> (),
 }
@@ -45,8 +46,7 @@ local function lerp(from: number, to: number, alpha: number): number
 end
 
 -- Where the teeth are, and how far the bucket has curled, at this point of a swing.
-local function sampleSwing(arm: Arm, swing: Swing): (Vector3, number)
-	local time = os.clock() - swing.startedAt
+local function sampleSwing(arm: Arm, swing: Swing, time: number): (Vector3, number)
 	local windupTime = swing.impactTime - ARM.SLAM_TIME
 	local scoopEnd = swing.impactTime + ARM.SCOOP_TIME
 	local top = swing.target + Vector3.yAxis * ARM.WINDUP_HEIGHT
@@ -98,8 +98,8 @@ local function updateArm(arm: Arm, deltaTime: number)
 	local swing = arm.swing
 	if swing then
 		-- Clock time, not summed frame times, so a low frame rate cannot land it early.
-		local elapsed = os.clock() - swing.startedAt
-		arm.tip, bucketAngle = sampleSwing(arm, swing)
+		local elapsed = math.max(0, os.clock() - swing.startedAt - swing.holdTime)
+		arm.tip, bucketAngle = sampleSwing(arm, swing, elapsed)
 		if not swing.landed and elapsed >= swing.impactTime then
 			swing.landed = true
 			swing.onImpact()
@@ -186,9 +186,31 @@ function ArmController.Swing(plot: Model, target: Vector3, impactTime: number, o
 		startTip = arm.tip,
 		startedAt = os.clock(),
 		impactTime = math.max(impactTime, FeelConfig.Sync.MIN_IMPACT_DELAY),
+		holdTime = 0,
 		landed = false,
 		onImpact = onImpact,
 	}
+end
+
+-- A parry: the bucket is already there on this frame, holds, then follows through.
+function ArmController.Strike(plot: Model, target: Vector3, holdTime: number)
+	local arm = getArm(plot)
+	if arm then
+		arm.swing = {
+			target = target + Vector3.yAxis * ARM.DIG_DEPTH, -- hit the target, do not dig below it
+			startTip = arm.tip,
+			startedAt = os.clock(),
+			impactTime = 0,
+			holdTime = holdTime,
+			landed = true,
+			onImpact = function() end,
+		}
+	end
+end
+
+function ArmController.GetShoulderPosition(plot: Model): Vector3?
+	local arm = getArm(plot)
+	return arm and arm.shoulder.WorldPosition
 end
 
 return ArmController

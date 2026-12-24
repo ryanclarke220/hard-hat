@@ -4,9 +4,10 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Net = require(ReplicatedStorage.Shared.Net)
+local HazardService = require(script.Parent.Services.HazardService)
 local PitService = require(script.Parent.Services.PitService)
 
-local SERVICES = { PitService }
+local SERVICES = { PitService, HazardService }
 
 Net.CreateAll()
 

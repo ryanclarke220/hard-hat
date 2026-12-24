@@ -72,6 +72,61 @@ function DigMath.PredictRemovedVolume(
 	return total * VOXEL_VOLUME
 end
 
+-- Height of the ground at a column of the pit, or the pit floor if it is dug right through.
+function DigMath.GroundHeight(occupancies: VoxelGrid, boxMin: Vector3, x: number, z: number): number
+	local column = occupancies[math.clamp(math.floor((x - boxMin.X) / VOXEL) + 1, 1, #occupancies)]
+	for y = #column, 1, -1 do
+		local row = column[y]
+		local occupancy = row[math.clamp(math.floor((z - boxMin.Z) / VOXEL) + 1, 1, #row)]
+		if occupancy > 0 then
+			return boxMin.Y + (y - 1 + occupancy) * VOXEL
+		end
+	end
+	return boxMin.Y
+end
+
+export type SpotRules = { POINTS: number, RINGS: { number }, WALL_INSET: number }
+
+-- Finds the spot near a bite where a hole would remove the most ground.
+-- Occupancies must cover the whole box. Wider rings are only tried if the last was nearly empty.
+function DigMath.FindHazardSpot(
+	occupancies: VoxelGrid,
+	boxMin: Vector3,
+	boxMax: Vector3,
+	bite: Vector3,
+	radius: number,
+	minVolume: number,
+	rules: SpotRules,
+	startAngle: number
+): Vector3
+	local low = boxMin + Vector3.new(rules.WALL_INSET, 0, rules.WALL_INSET)
+	local high = boxMax - Vector3.new(rules.WALL_INSET, 0, rules.WALL_INSET)
+	local bestSpot = bite:Max(low):Min(high)
+	local bestVolume = -1
+	for _, distance in rules.RINGS do
+		for point = 1, rules.POINTS do
+			local angle = startAngle + point / rules.POINTS * 2 * math.pi
+			local around = bite + Vector3.new(math.cos(angle), 0, math.sin(angle)) * distance
+			local x = math.clamp(around.X, low.X, high.X)
+			local z = math.clamp(around.Z, low.Z, high.Z)
+			local spot = Vector3.new(x, DigMath.GroundHeight(occupancies, boxMin, x, z), z)
+			local volume = DigMath.PredictRemovedVolume(occupancies, boxMin, spot, radius)
+			if volume > bestVolume then
+				bestSpot, bestVolume = spot, volume
+			end
+		end
+		if bestVolume >= minVolume then
+			break
+		end
+	end
+	return bestSpot
+end
+
+-- Only a player's own bite needs enough ground. A Perfect's free hole always carves.
+function DigMath.CanCarve(isFreeHole: boolean, predictedVolume: number, minVolume: number): boolean
+	return isFreeHole or predictedVolume >= minVolume
+end
+
 function DigMath.IsCooldownOver(now: number, readyAt: number, tolerance: number): boolean
 	return now >= readyAt - tolerance
 end

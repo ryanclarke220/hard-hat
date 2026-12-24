@@ -8,6 +8,7 @@ local Workspace = game:GetService("Workspace")
 
 local DigConfig = require(ReplicatedStorage.Shared.Config.DigConfig)
 local FeelConfig = require(ReplicatedStorage.Shared.Config.FeelConfig)
+local BiteBuffer = require(ReplicatedStorage.Shared.Logic.BiteBuffer)
 local Net = require(ReplicatedStorage.Shared.Net)
 local Types = require(ReplicatedStorage.Shared.Types)
 local CarveLatency = require(script.Parent.Parent.CarveLatency)
@@ -28,7 +29,7 @@ local DigController = {}
 local requestBite: RemoteEvent
 local marker: Part
 local readyAt = 0
-local hasBufferedBite = false
+local buffer = BiteBuffer.new()
 local currentPlot: Model? = nil
 local currentTarget: Vector3? = nil
 
@@ -58,7 +59,7 @@ end
 
 local function bite(plot: Model, target: Vector3)
 	readyAt = os.clock() + DigConfig.BITE_COOLDOWN
-	hasBufferedBite = false
+	buffer.Clear()
 	local volume = PlotFinder.GetVolume(plot)
 	if volume then
 		local half = volume.Size / 2
@@ -73,7 +74,7 @@ local function bite(plot: Model, target: Vector3)
 end
 
 local function canBite(plot: Model): boolean
-	return os.clock() >= readyAt and not plot:GetAttribute("Refilling")
+	return os.clock() >= readyAt and not buffer.IsBlocked() and not plot:GetAttribute("Refilling")
 end
 
 local function onBitePressed()
@@ -83,8 +84,8 @@ local function onBitePressed()
 	end
 	if canBite(plot) then
 		bite(plot, target)
-	elseif readyAt - os.clock() <= FeelConfig.Input.BITE_BUFFER then
-		hasBufferedBite = true
+	else
+		buffer.Press(readyAt - os.clock(), FeelConfig.Input.BITE_BUFFER)
 	end
 end
 
@@ -106,21 +107,22 @@ local function update()
 	currentPlot = plot
 	if not plot then
 		currentTarget = nil
-		hasBufferedBite = false
+		buffer.Clear()
 		updateMarker(false, Vector3.zero, Vector3.yAxis, false)
 		return
 	end
 
 	local target, surface, normal = findTarget(plot)
 	currentTarget = target
-	if target then
+	-- During a hazard the arm waits over the hazard instead.
+	if target and not buffer.IsBlocked() then
 		ArmController.SetAim(plot, target)
 	end
-	if hasBufferedBite and plot:GetAttribute("Refilling") then
-		hasBufferedBite = false
+	if plot:GetAttribute("Refilling") then
+		buffer.Clear()
 	end
 	local isReady = canBite(plot)
-	if hasBufferedBite and isReady and target then
+	if buffer.HasBite() and isReady and target then
 		bite(plot, target)
 		isReady = false
 	end
@@ -150,6 +152,11 @@ local function onRejected(request: string, reason: Types.RejectReason)
 	if request == "RequestBite" and reason ~= "Cooldown" then
 		readyAt = 0
 	end
+end
+
+-- Stops digging during a hazard, and drops any click still waiting on the cooldown.
+function DigController.SetBlocked(isBlocked: boolean)
+	buffer.SetBlocked(isBlocked)
 end
 
 function DigController.Init()
